@@ -699,8 +699,24 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
   const std::string key = path + '|' + std::to_string(fingerprint) + '|' + std::to_string(renderer.getScreenWidth()) +
                           'x' + std::to_string(renderer.getScreenHeight()) + (crop ? "|c" : "|f") +
                           coverToneSuffix(toneProfile) + "|v2";
-  const std::string cachePath = "/.crosspoint/sleep_" + std::to_string(std::hash<std::string>{}(key)) + ".bmp";
-  if (!Storage.exists(cachePath.c_str())) {
+  const std::string keyHash = std::to_string(std::hash<std::string>{}(key));
+  // /sleep.bmp is rewritten by plugins on every sleep. A per-version cache name would leave one stale
+  // file per sleep, so it gets a single slot whose source version is recorded in a key file.
+  const bool rootImage = path == "/sleep.bmp";
+  constexpr char ROOT_CACHE_KEY[] = "/.crosspoint/sleep_root.key";
+  const std::string cachePath = rootImage ? "/.crosspoint/sleep_root.bmp" : "/.crosspoint/sleep_" + keyHash + ".bmp";
+  bool cached = Storage.exists(cachePath.c_str());
+  if (cached && rootImage) {
+    std::string storedKey;
+    cached = Storage.exists(ROOT_CACHE_KEY) && Storage.readFileToString("SLP", ROOT_CACHE_KEY, 32, storedKey) &&
+             storedKey == keyHash;
+  }
+  if (!cached) {
+    if (rootImage) {
+      // Drop the key first: an interrupted rebuild then reads as stale, never as a match.
+      Storage.remove(ROOT_CACHE_KEY);
+      Storage.remove(cachePath.c_str());  // FAT rename refuses an occupied name
+    }
     const std::string tmpPath = cachePath + ".tmp";
     FsFile out;
     bool ok = Storage.openFileForWrite("SLP", tmpPath, out) &&
@@ -708,6 +724,7 @@ bool SleepActivity::renderCustomSleepBmp(const std::string& path) const {
                                                     crop, toneProfile);
     if (out.isOpen()) ok = out.close() && ok;
     if (ok) ok = Storage.rename(tmpPath.c_str(), cachePath.c_str());
+    if (ok && rootImage) Storage.writeFile(ROOT_CACHE_KEY, String(keyHash.c_str()));
     if (!ok) {
       LOG_ERR("SLP", "Failed to convert custom sleep BMP: %s", path.c_str());
       Storage.remove(tmpPath.c_str());
@@ -750,6 +767,10 @@ void SleepActivity::renderCustomSleepScreen() const {
     return;
   }
 
+  // A root /sleep.bmp (e.g. refreshed by a plugin on every sleep) beats the random folder rotation,
+  // so plugin screens and a /sleep/ wallpaper folder can coexist. Pinning still wins.
+  if (Storage.exists("/sleep.bmp") && renderCustomSleepBmp("/sleep.bmp")) return;
+
   if (selectRandomSleepImage(SleepImageMode::Custom, selection) && tryRenderSelection(selection)) {
     return;
   }
@@ -761,10 +782,6 @@ void SleepActivity::renderCustomSleepScreen() const {
       tryRenderSelection(selection)) {
     return;
   }
-
-  // Look for sleep.bmp on the root of the sd card to determine if we should
-  // render a custom sleep screen instead of the default.
-  if (renderCustomSleepBmp("/sleep.bmp")) return;
 
   renderDefaultSleepScreen();
 }
