@@ -1183,7 +1183,7 @@ bool ActivityManager::goToSleep(bool fromTimeout) {
     sleepActivity->showSleepPopup();
   }
 
-  const bool deliverAfterScreen = prepareSleepPlugins(quickResume, fromReaderOrHome);
+  const SleepDelivery delivery = prepareSleepPlugins(quickResume, fromReaderOrHome);
   // Artwork can change during delivery. Check the cover cache only after plugins have run.
   const bool renderBeforeExit = sleepActivity && fromReaderOrHome && sleepActivity->rendersBeforeExit();
   if (renderBeforeExit) sleepActivity->onEnter();
@@ -1202,8 +1202,10 @@ bool ActivityManager::goToSleep(bool fromTimeout) {
   pendingAction = PendingAction::None;
   auto* sleepScreen = sleepActivity.get();
   currentActivity = std::move(sleepActivity);
+  // BeforeScreen implies no PSRAM, so renderBeforeExit is false and the screen draws below.
+  if (delivery == SleepDelivery::BeforeScreen) pluginevents::deliverSleepEvents();
   if (sleepScreen && !earlyMoon && !renderBeforeExit) sleepScreen->onEnter();
-  if (deliverAfterScreen) pluginevents::deliverSleepEvents();
+  if (delivery == SleepDelivery::AfterScreen) pluginevents::deliverSleepEvents();
   return sleepScreen && sleepScreen->hasMonochromeFrame();
 }
 
@@ -1574,13 +1576,13 @@ bool RenderLock::heldByCurrentTask() {
   return xSemaphoreGetMutexHolder(activityManager.renderingMutex) == xTaskGetCurrentTaskHandle();
 }
 
-bool ActivityManager::prepareSleepPlugins(bool quickResume, bool fromReaderOrHome) {
-  if (!SETTINGS.pluginsEnabled) return false;
+ActivityManager::SleepDelivery ActivityManager::prepareSleepPlugins(bool quickResume, bool fromReaderOrHome) {
+  if (!SETTINGS.pluginsEnabled) return SleepDelivery::Done;
   for (auto& activity : stackActivities) activity->prepareForSleep();
   if (currentActivity) currentActivity->prepareForSleep();
   const std::string book = getCurrentBookPath();
   pluginevents::queueSleep(book.c_str(), getScreenshotInfo().progressPercent);
-  if (powerManager.getBatteryPercentage() < 20) return false;
+  if (powerManager.getBatteryPercentage() < 20) return SleepDelivery::Done;
 
   // Built-in screens don't need downloaded artwork. Book pages and Home have
   // no active network session that reader exit would disconnect.
@@ -1588,7 +1590,11 @@ bool ActivityManager::prepareSleepPlugins(bool quickResume, bool fromReaderOrHom
   const bool builtInScreen = quickResume || mode == CrossPointSettings::READING_STATS_SLEEP ||
                              mode == CrossPointSettings::DARK || mode == CrossPointSettings::LIGHT ||
                              mode == CrossPointSettings::BLANK;
-  if (builtInScreen && fromReaderOrHome) return true;
+  if (builtInScreen && fromReaderOrHome) return SleepDelivery::AfterScreen;
+  // Without PSRAM an open book or Home holds most of the heap, which starves Wi-Fi of receive
+  // buffers (5 KB free measured: a 96 KB sleep image crawled past the 10 s deadline). On these
+  // devices the sleep screen draws after the reader exits, so deliver in between.
+  if (fromReaderOrHome && !psramHeapAvailable()) return SleepDelivery::BeforeScreen;
   pluginevents::deliverSleepEvents();
-  return false;
+  return SleepDelivery::Done;
 }

@@ -84,7 +84,9 @@ class ActivityManager {
   void exitActivity(const RenderLock& lock);
   // Apply navigation and render requests without polling the outgoing activity.
   void processPendingActivities();
-  bool prepareSleepPlugins(bool quickResume, bool fromReaderOrHome);
+  // When the sleep plugin deliveries still have to run, if at all.
+  enum class SleepDelivery { Done, BeforeScreen, AfterScreen };
+  SleepDelivery prepareSleepPlugins(bool quickResume, bool fromReaderOrHome);
 
   // Pending activity to be launched on next loop iteration
   std::unique_ptr<Activity> pendingActivity;

@@ -4,7 +4,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <SecureHttpClient.h>
-#include <TransferWriteCheckpoint.h>
+#include <WiFi.h>
 
 #include <algorithm>
 #include <cctype>
@@ -318,7 +318,10 @@ int requestToFile(freeink::SecureHttpClient* session, const std::string& url, co
             writeOk = false;
             return false;
           }
-          if (!FsHelpers::writeAndCheckpoint(file, data, len)) {
+          // No per-chunk sync: this is a staging file that is published only after a complete
+          // 2xx and deleted otherwise, and close() below flushes once. Saves an SD sync per
+          // ~1.4 KB TCP read inside the 10 s sleep-delivery budget.
+          if (file.write(data, len) != len) {
             writeOk = false;
             return false;
           }
@@ -329,12 +332,19 @@ int requestToFile(freeink::SecureHttpClient* session, const std::string& url, co
     writeOk = file.close() && writeOk;
     // Closed before publishing or removing the destination.
   }
+  const auto elapsed = static_cast<unsigned>(millis() - started);
   if (!writeOk || status < 0 || !http.responseComplete()) {
-    LOG_ERR("PHTP", "API request (to file) failed: status=%d writeOk=%d complete=%d %s", status, writeOk,
-            http.responseComplete(), url.c_str());
+    LOG_ERR("PHTP",
+            "API request (to file) failed: status=%d writeOk=%d complete=%d got=%u B in %u ms rssi=%d heap=%u/%u %s",
+            status, writeOk, http.responseComplete(), static_cast<unsigned>(written), elapsed,
+            static_cast<int>(WiFi.RSSI()), static_cast<unsigned>(ESP.getFreeHeap()),
+            static_cast<unsigned>(ESP.getMaxAllocHeap()), url.c_str());
     Storage.remove(destPath);
     return -1;
   }
+  LOG_INF("PHTP", "Downloaded %u B in %u ms rssi=%d heap=%u/%u: %s", static_cast<unsigned>(written), elapsed,
+          static_cast<int>(WiFi.RSSI()), static_cast<unsigned>(ESP.getFreeHeap()),
+          static_cast<unsigned>(ESP.getMaxAllocHeap()), url.c_str());
   return status;
 }
 

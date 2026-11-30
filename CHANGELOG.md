@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- On X3 and X4, plugins that download a sleep image (such as `/sleep.bmp` for the Custom sleep screen) now finish in time. The download used to run while the open book or Home still held most of the memory, which slowed Wi-Fi to a crawl, so larger images missed the delivery time limit and the previous image stayed on screen.
+
 ## [v2.0.0] - 2026-11-24
 
 ### Added
