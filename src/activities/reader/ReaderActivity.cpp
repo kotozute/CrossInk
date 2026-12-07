@@ -14,6 +14,7 @@
 #include "TxtReaderActivity.h"
 #include "Xtc.h"
 #include "XtcReaderActivity.h"
+#include "activities/anki/AnkiActivity.h"
 #include "activities/util/BmpViewerActivity.h"
 #include "activities/util/FullScreenMessageActivity.h"
 #include "components/UITheme.h"
@@ -167,6 +168,10 @@ void ReaderActivity::onGoToBmpViewer(const std::string& path) {
 void ReaderActivity::onGoToXtcReader(std::unique_ptr<Xtc> xtc) {
   const auto xtcPath = xtc->getPath();
   currentBookPath = xtcPath;
+  if (AnkiActivity::isAnkiBatch(*xtc)) {  // fork: AnkInk flashcard batches open the review screen
+    activityManager.replaceActivity(std::make_unique<AnkiActivity>(renderer, mappedInput, std::move(xtc)));
+    return;
+  }
   activityManager.replaceActivity(std::make_unique<XtcReaderActivity>(
       renderer, mappedInput, std::move(xtc), initialRefreshCountdown(), allowFastInitialRefresh, openingFeedback));
 }

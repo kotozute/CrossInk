@@ -21,6 +21,7 @@
 #include <string>
 #include <vector>
 
+#include "../anki/AnkiActivity.h"
 #include "../reader/BookReadingStats.h"
 #include "../reader/BookStatsActivity.h"
 #include "../reader/BookStatsTracking.h"
@@ -62,7 +63,11 @@ enum class HomeMenuAction {
   Bookmarks,
   FileTransfer,
   Settings,
+  Anki,  // fork: AnkInk flashcards
 };
+
+// fork: AnkInk. Set on entry; the Anki row shows once /.anki/config.json exists.
+bool ankiConfigured = false;
 
 struct HomeMenuEntry {
   const char* label;
@@ -236,6 +241,7 @@ void appendHomeMenuItems(HomeMenuEntries& items, bool hasPlugins, bool hasReadin
                          bool hasClippings) {
   items.push({tr(STR_BROWSE_FILES), Folder, HomeMenuAction::BrowseFiles});
   items.push({tr(STR_LIBRARY), Library, HomeMenuAction::Library});
+  if (ankiConfigured) items.push({"Anki", BookCheck, HomeMenuAction::Anki});
 
   if (hasPlugins) {
     items.push({tr(STR_PLUGINS), UIIcon::Plugins, HomeMenuAction::Plugins});
@@ -264,6 +270,7 @@ HomeMenuEntries buildMinimalMenuItems(bool hasPlugins, bool hasReadingStats, boo
   } else {
     items.push({tr(STR_LIBRARY), Library, HomeMenuAction::Library});
   }
+  if (ankiConfigured) items.push({"Anki", BookCheck, HomeMenuAction::Anki});
 
   if (hasPlugins) {
     items.push({tr(STR_PLUGINS), UIIcon::Plugins, HomeMenuAction::Plugins});
@@ -515,6 +522,7 @@ int HomeActivity::getMenuItemCount() const {
     count++;  // Continue Reading menu item
   }
   if (hasPlugins) count++;
+  if (ankiConfigured) count++;
   if (hasReadingStats) {
     count++;
   }
@@ -792,6 +800,7 @@ void HomeActivity::onEnter() {
   Activity::onEnter();
 
   hasPlugins = SETTINGS.pluginsEnabled != 0;
+  ankiConfigured = Storage.exists(AnkiActivity::CONFIG_PATH);
   if (UITheme::hasCoverGridHome()) {
     coverGridUi = makeUniqueNoThrow<CoverGridHomeUi>(renderer);
     if (!coverGridUi) LOG_ERR("HOME", "Cannot allocate cover grid UI; using standard Home");
@@ -1470,6 +1479,9 @@ void HomeActivity::loop() {
           case HomeMenuAction::FileTransfer:
             onFileTransferOpen();
             break;
+          case HomeMenuAction::Anki:
+            onAnkiOpen();
+            break;
           case HomeMenuAction::ContinueReading:
           case HomeMenuAction::Settings:
             break;
@@ -1716,6 +1728,9 @@ void HomeActivity::loop() {
         break;
       case HomeMenuAction::Settings:
         onSettingsOpen();
+        break;
+      case HomeMenuAction::Anki:
+        onAnkiOpen();
         break;
     }
   };
@@ -2310,6 +2325,10 @@ void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 
 void HomeActivity::onPluginsOpen() { activityManager.goToPlugins(); }
+
+void HomeActivity::onAnkiOpen() {  // fork: AnkInk
+  activityManager.replaceActivity(std::make_unique<AnkiActivity>(renderer, mappedInput));
+}
 
 void HomeActivity::onReadingStatsOpen() {
   if (!SETTINGS.shouldTrackReadingStats()) return;

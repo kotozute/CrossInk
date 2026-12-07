@@ -113,6 +113,7 @@ class HomeActivity final : public Activity {
   void onFileTransferOpen();
   void onPluginsOpen();
   void onReadingStatsOpen();
+  void onAnkiOpen();  // fork: AnkInk
   void onSavedItemsOpen();
 
   int getMenuItemCount() const;
